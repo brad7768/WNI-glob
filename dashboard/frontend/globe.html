@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WNI — 3D Globe</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0f1419; color: #e6edf3; overflow: hidden; }
+    #globe-container { width: 100vw; height: 100vh; position: relative; }
+    #panel {
+      position: absolute; top: 1rem; right: 1rem; width: 320px; max-height: 80vh;
+      background: rgba(26, 35, 50, 0.95); border: 1px solid #58a6ff; border-radius: 8px;
+      padding: 1rem; overflow-y: auto; pointer-events: auto;
+    }
+    #panel h3 { font-size: 1rem; margin-bottom: 0.5rem; color: #58a6ff; }
+    #panel .tension { font-weight: 600; margin: 0.5rem 0; }
+    #panel .tension.low { color: #22c55e; }
+    #panel .tension.medium { color: #f97316; }
+    #panel .tension.high { color: #ef4444; }
+    #panel .summary { font-size: 0.9rem; line-height: 1.4; color: #8b949e; margin-top: 0.5rem; }
+    #panel-placeholder { color: #8b949e; font-size: 0.9rem; }
+    a { color: #58a6ff; }
+    #title { position: absolute; top: 1rem; left: 1rem; font-size: 1.1rem; color: #e6edf3; z-index: 10; }
+    #title a { color: #58a6ff; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="globe-container"></div>
+  <div id="title"><a href="index.html">← Map</a> · Global Intelligence Globe</div>
+  <div id="panel">
+    <p id="panel-placeholder">Loading… Click a hotspot or country marker for summary.</p>
+    <div id="panel-content" style="display: none;">
+      <h3 id="panel-name"></h3>
+      <p id="panel-tension" class="tension"></p>
+      <p id="panel-summary" class="summary"></p>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    const API_BASE = "http://localhost:8000";
+    // Approximate country centroids (lat, lng) for hotspots
+    const COUNTRY_COORDS = {
+      US: [39.8, -98.5], CN: [35.9, 104.2], RU: [61.5, 105.3], GB: [55.4, -3.4], FR: [46.2, 2.2],
+      DE: [51.2, 10.5], JP: [36.2, 138.3], IN: [20.6, 78.9], BR: [-14.2, -51.9], CA: [56.1, -106.3],
+      AU: [-25.3, 133.8], KR: [35.9, 127.8], IR: [32.4, 53.7], SA: [23.9, 45.1], IL: [31.0, 34.9],
+      UA: [48.4, 31.2], TR: [39.0, 35.2], PL: [52.0, 19.4], ES: [40.5, -3.7], IT: [41.9, 12.6],
+      MX: [23.6, -102.5], ZA: [-30.6, 22.9], EG: [26.8, 30.8], NG: [9.1, 8.7], PK: [30.4, 69.3],
+      IQ: [33.2, 43.7], SY: [35.0, 38.5], YE: [15.6, 48.5], TH: [15.9, 101.0], VN: [14.1, 108.3],
+      ID: [-0.8, 113.9], MY: [4.2, 101.9], PH: [12.9, 121.8], AR: [-38.4, -63.6], CO: [4.6, -74.1],
+    };
+
+    function latLngToVector3(lat, lng, radius) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lng + 180) * (Math.PI / 180);
+      return new THREE.Vector3(
+        -radius * Math.sin(phi) * Math.cos(theta),
+        radius * Math.cos(phi),
+        radius * Math.sin(phi) * Math.sin(theta)
+      );
+    }
+
+    function getTensionColor(score) {
+      if (score == null) return 0x58a6ff;
+      if (score <= 30) return 0x22c55e;
+      if (score <= 60) return 0xf97316;
+      return 0xef4444;
+    }
+
+    let scene, camera, renderer, globeMesh, pointsGroup, raycaster, mouse;
+    let intelligenceData = {};
+    const pointRadius = 0.02;
+    const globeRadius = 2.5;
+
+    function init() {
+      const container = document.getElementById("globe-container");
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+      camera.position.z = 5;
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setPixelRatio(window.devicePixelRatio);
+      renderer.setClearColor(0x0f1419, 1);
+      container.appendChild(renderer.domElement);
+
+      const geometry = new THREE.SphereGeometry(globeRadius, 64, 64);
+      const material = new THREE.MeshPhongMaterial({
+        color: 0x1a365d,
+        emissive: 0x0f172a,
+        specular: 0x333333,
+        shininess: 8,
+      });
+      globeMesh = new THREE.Mesh(geometry, material);
+      scene.add(globeMesh);
+
+      const light = new THREE.DirectionalLight(0xffffff, 1);
+      light.position.set(5, 3, 5);
+      scene.add(light);
+      scene.add(new THREE.AmbientLight(0x444444));
+
+      pointsGroup = new THREE.Group();
+      scene.add(pointsGroup);
+
+      raycaster = new THREE.Raycaster();
+      mouse = new THREE.Vector2();
+
+      window.addEventListener("resize", onWindowResize);
+      renderer.domElement.addEventListener("click", onGlobeClick);
+      renderer.domElement.addEventListener("mousemove", onMouseMove);
+
+      fetchIntelligence();
+      animate();
+    }
+
+    function onWindowResize() {
+      const container = document.getElementById("globe-container");
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    }
+
+    function fetchIntelligence() {
+      fetch(API_BASE + "/intelligence?max_articles=2000")
+        .then((r) => r.ok ? r.json() : {})
+        .then((data) => {
+          intelligenceData = data;
+          updateHotspots();
+        })
+        .catch(() => {});
+    }
+
+    function updateHotspots() {
+      while (pointsGroup.children.length) pointsGroup.remove(pointsGroup.children[0]);
+      const tensionByCode = {};
+      for (const [code, entry] of Object.entries(intelligenceData)) {
+        tensionByCode[code] = entry.tension_score != null ? entry.tension_score : 0;
+      }
+      for (const [code, [lat, lng]] of Object.entries(COUNTRY_COORDS)) {
+        const pos = latLngToVector3(lat, lng, globeRadius + 0.08);
+        const score = tensionByCode[code];
+        const color = getTensionColor(score);
+        const geom = new THREE.SphereGeometry(pointRadius, 16, 16);
+        const mat = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.9,
+        });
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.position.copy(pos);
+        mesh.userData = { code, lat, lng };
+        pointsGroup.add(mesh);
+      }
+    }
+
+    function onMouseMove(event) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function onGlobeClick() {
+      raycaster.setFromCamera(mouse, camera);
+      const intersects = raycaster.intersectObjects(pointsGroup.children, true);
+      if (intersects.length > 0) {
+        const obj = intersects[0].object;
+        const code = obj.userData && obj.userData.code;
+        if (code) {
+          showCountryPanel(code, intelligenceData[code] || { name: code, summary: "No intelligence data for this country." });
+        }
+      }
+    }
+
+    function showCountryPanel(code, data) {
+      document.getElementById("panel-placeholder").style.display = "none";
+      const content = document.getElementById("panel-content");
+      content.style.display = "block";
+      document.getElementById("panel-name").textContent = data.name || code;
+      const tensionEl = document.getElementById("panel-tension");
+      const score = data.tension_score != null ? data.tension_score : null;
+      tensionEl.textContent = score != null ? "Tension: " + score : "";
+      tensionEl.className = "tension " + (score != null ? (score <= 30 ? "low" : score <= 60 ? "medium" : "high") : "");
+      document.getElementById("panel-summary").textContent = data.summary || "No summary.";
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (globeMesh) globeMesh.rotation.y += 0.002;
+      if (pointsGroup) pointsGroup.rotation.y += 0.002;
+      renderer.render(scene, camera);
+    }
+
+    init();
+  </script>
+</body>
+</html>

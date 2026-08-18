@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WNI-GLOB — Geopolitical Intelligence</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="header-brand">
+      <span class="header-logo">WNI-GLOB</span>
+      <span class="header-sub">World News Intelligence · Geopolitical Dashboard</span>
+    </div>
+    <div class="header-meta">
+      <span id="brief-date" class="header-date"></span>
+      <span id="api-status" class="header-status">Checking…</span>
+      <button type="button" class="btn btn-refresh" id="btn-refresh">Refresh</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <p id="brief-loading" class="brief-loading">Loading intelligence feed…</p>
+    <p id="brief-error" class="brief-error" hidden></p>
+
+    <section class="dashboard">
+      <div class="globe-zone">
+        <div id="globe-container" class="globe-container"></div>
+        <div class="globe-overlay globe-legend">
+          <span class="legend-title">Tension</span>
+          <span class="legend-dot legend-low"></span> 0–30
+          <span class="legend-dot legend-mid"></span> 30–60
+          <span class="legend-dot legend-high"></span> 60–100
+        </div>
+      </div>
+
+      <aside class="data-panel">
+        <div class="panel-section panel-country">
+          <h3 class="panel-title">Country intelligence</h3>
+          <p class="panel-placeholder" id="country-panel-placeholder">Click a country on the globe</p>
+          <div id="country-content" class="panel-content" hidden>
+            <h4 id="country-name" class="country-name"></h4>
+            <p id="country-region" class="country-region"></p>
+            <p id="country-tension" class="country-tension" hidden></p>
+            <p id="country-bias" class="country-bias" hidden></p>
+            <div id="country-summary" class="country-summary"></div>
+            <div id="country-events" class="country-events" hidden></div>
+            <ul id="country-items" class="country-items"></ul>
+          </div>
+        </div>
+        <div class="panel-section panel-headlines">
+          <h3 class="panel-title">Headline feed</h3>
+          <ul id="headline-list" class="headline-list"></ul>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>WNI-GLOB</span>
+    <span class="footer-sep">|</span>
+    <span>Globe.gl · 3D</span>
+    <span class="footer-sep">|</span>
+    <span id="footer-date"></span>
+  </footer>
+
+  <script src="https://unpkg.com/three@0.150.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/globe.gl@2.31.0/dist/globe.gl.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
